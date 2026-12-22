@@ -10,10 +10,10 @@ import PriceBox from '../components/editor/PriceBox.vue';
 import ToolPanel, { type Tool } from '../components/editor/ToolPanel.vue';
 import Icon from '../components/Icon.vue';
 import { toast } from '../components/Toast.vue';
-import { COLORS, euro, FORMATS, PRICES, qtyFmt, unitPrice } from '../config';
+import { COLORS, euro, FORMATS, qtyFmt, unitPrice } from '../config';
 import { FACE_W, H, SAFE, W } from '../design/design';
 import { Editor, type Face } from '../design/editor';
-import { newId, store } from '../store';
+import { newId, priceOf, store } from '../store';
 
 const props = defineProps<{ studio?: boolean }>();
 const router = useRouter();
@@ -30,8 +30,8 @@ const onMq = () => (mobile.value = mq.matches);
 
 const editingItem = computed(() => store.cart.find((i) => i.id === store.editing) ?? null);
 const colorLabel = computed(() => COLORS[store.color].label);
-const price = computed(() => PRICES[store.format][store.qty]);
-const unit = computed(() => unitPrice(store.format, store.qty).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
+const price = computed(() => priceOf(store));
+const unit = computed(() => unitPrice(store.format, store.qty, store.flat).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
 
 onMounted(async () => {
   mq.addEventListener('change', onMq);
@@ -39,8 +39,9 @@ onMounted(async () => {
   e.onRender = () => { version.value++; };
   e.onChange = (json) => { if (ready.value) store.design = json; };
   const json = editingItem.value?.design ?? store.design;
-  await e.mount(cvs.value!, box.value!, json, store.color, json ? null : store.quick);
-  store.quick = null;
+  if (editingItem.value) store.flat = editingItem.value.flat ?? null;
+  await e.mount(cvs.value!, box.value!, json, store.color, json ? null : store.quick, store.flat, json ? null : store.template);
+  store.quick = null; store.template = null;
   ed.value = e;
   ready.value = true;
   store.design = e.json();
@@ -48,6 +49,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); mq.removeEventListener('change', onMq); ed.value?.dispose(); });
 
+watch(() => store.flat, (f) => ed.value?.setFlat(f));
 // La 3D montre la face de l'élément sélectionné.
 watch(() => ed.value?.selected.value, (o) => { if (o && ed.value) cup.value?.face(ed.value.ui.face); });
 function showFace(f: Face) { if (!ed.value) return; ed.value.ui.face = f; cup.value?.face(f); }
@@ -72,9 +74,10 @@ async function addToCart() {
   cup.value?.face('avant');
   await new Promise((r) => setTimeout(r, 450));
   const design = x.json();
-  const summary = `Couleur : ${colorLabel.value.toLowerCase()} · ${x.layers().length} élément${x.layers().length > 1 ? 's' : ''} personnalisé${x.layers().length > 1 ? 's' : ''}`;
+  const n = x.layers().length;
+  const summary = `${store.flat ? 'Aplat de couleur' : 'Carton ' + colorLabel.value.toLowerCase()} · ${n} élément${n > 1 ? 's' : ''} personnalisé${n > 1 ? 's' : ''}`;
   const thumb = cup.value?.snapshot(320) ?? '';
-  const item = { id: store.editing ?? newId(), format: store.format, color: store.color, qty: store.qty, design, thumb, summary };
+  const item = { id: store.editing ?? newId(), format: store.format, color: store.color, qty: store.qty, flat: store.flat, design, thumb, summary };
   const i = store.cart.findIndex((c) => c.id === item.id);
   if (i >= 0) store.cart[i] = item; else store.cart.push(item);
   store.editing = null;
@@ -134,7 +137,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
           <button class="sq" :class="{ on: ed?.ui.face === 'avant' }" aria-label="Voir la face avant" title="Face avant" @click="showFace('avant')"><Icon name="cup" /></button>
           <button class="sq" :class="{ on: ed?.ui.face === 'arriere' }" aria-label="Voir la face arrière" title="Face arrière" @click="showFace('arriere')"><Icon name="swap" /></button>
         </div>
-        <div class="mb-3d-v"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" /></div>
+        <div class="mb-3d-v"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" :flat="store.flat" /></div>
         <button class="sq mb-3d-r" aria-label="Revenir à la face avant" title="Face avant" @click="cup?.reset()"><Icon name="rotate" /></button>
         <p>Glissez le gobelet pour le tourner</p>
       </div>
@@ -171,7 +174,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
       <aside v-if="!studio && !mobile" class="side">
         <section class="card side-3d">
           <div class="side-h"><h2>Aperçu 3D</h2><span class="muted">{{ FORMATS[store.format].label }} · {{ colorLabel }}</span></div>
-          <div class="side-cup"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" controls /></div>
+          <div class="side-cup"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" :flat="store.flat" controls /></div>
           <p class="side-f">Faites glisser le gobelet pour le tourner à 360°</p>
           <RouterLink to="/studio" class="link side-studio"><Icon name="expand" :size="16" />Ouvrir en plein écran</RouterLink>
         </section>
@@ -183,7 +186,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
       <div v-if="studio && !mobile" class="st-mini">
         <RouterLink to="/personnaliser" class="sq sm st-x" aria-label="Quitter le plein écran" title="Quitter le plein écran"><Icon name="shrink" :size="17" /></RouterLink>
         <button class="sq sm st-l" aria-label="Tourner vers la gauche" @click="cup?.turn(-Math.PI / 4)"><Icon name="left" :size="17" /></button>
-        <div class="st-mini-v"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" /></div>
+        <div class="st-mini-v"><Cup3D ref="cup" :format="store.format" :color="store.color" :source="ed?.texture" :version="version" :flat="store.flat" /></div>
         <button class="sq sm st-r" aria-label="Tourner vers la droite" @click="cup?.turn(Math.PI / 4)"><Icon name="right" :size="17" /></button>
         <button class="sq sm st-rs" aria-label="Revenir à la face avant" @click="cup?.reset()"><Icon name="rotate" :size="17" /></button>
       </div>
@@ -218,7 +221,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
 .cv-grid.wrap,.reass.wrap,.cv-strip-in.wrap{width:min(1440px,100% - 40px)}
 .cv-grid{display:grid;grid-template-columns:84px 264px minmax(0,1fr) 340px;gap:20px;align-items:start;padding-top:24px}
 .rail{display:flex;flex-direction:column;gap:4px;padding:8px;position:sticky;top:88px}
-.rail-b{display:flex;flex-direction:column-reverse;justify-content:center;align-items:center;gap:5px;min-height:64px;padding:4px;border:0;border-radius:8px;background:transparent;font-weight:650;font-size:12.5px;color:var(--navy);text-align:center}
+.rail-b{display:flex;flex-direction:column-reverse;justify-content:center;align-items:center;gap:5px;min-height:64px;padding:4px;border:0;border-radius:8px;background:transparent;font-weight:650;font-size:12.5px;color:var(--ink);text-align:center}
 .rail-b:hover{background:var(--soft-2)}
 .rail-b.on{background:var(--soft)}
 .panel{padding:22px;position:sticky;top:88px}
@@ -301,7 +304,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
 .mb-ly summary{font-weight:700;min-height:44px;display:flex;align-items:center;cursor:pointer}
 .mb-qty{border-top:1px solid var(--line-2);padding-top:14px}
 .mb-tabs{position:fixed;left:0;right:0;bottom:76px;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:6px;background:#fff;border-top:1px solid var(--line)}
-.mb-tabs button{min-height:48px;border:0;border-radius:10px;background:transparent;font-weight:650;font-size:13.5px;color:var(--navy)}
+.mb-tabs button{min-height:48px;border:0;border-radius:10px;background:transparent;font-weight:650;font-size:13.5px;color:var(--ink)}
 .mb-tabs button.on{background:var(--soft)}
 .mb-buy{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--navy);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));min-height:76px}
 .mb-buy div{display:flex;flex-direction:column;line-height:1.25}

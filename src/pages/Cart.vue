@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import Icon from '../components/Icon.vue';
 import { toast } from '../components/Toast.vue';
-import { COLORS, euro2, FORMATS, PRICES, PROMO, QUANTITIES, qtyFmt, SHIPPING_HT, TVA, type FormatId, type Qty } from '../config';
+import { COLORS, euro2, FLAT_PRICE_HT, FORMATS, PROMO, qtyFmt, SHIPPING, type ShippingId, TVA, type FormatId } from '../config';
 import { renderDesign } from '../design/design';
 import { type CartItem, priceOf, store } from '../store';
 
@@ -16,7 +16,8 @@ const promoErr = ref('');
 
 const subtotal = computed(() => store.cart.reduce((s, i) => s + priceOf(i), 0));
 const discount = computed(() => (store.promo === PROMO.code ? Math.round(subtotal.value * PROMO.rate * 100) / 100 : 0));
-const ht = computed(() => subtotal.value - discount.value + SHIPPING_HT);
+const shipHT = computed(() => SHIPPING[store.shipping].ht);
+const ht = computed(() => subtotal.value - discount.value + shipHT.value);
 const tva = computed(() => Math.round(ht.value * TVA * 100) / 100);
 const ttc = computed(() => ht.value + tva.value);
 const hasOffer = computed(() => store.cart.some((i) => i.format === '18' && i.qty === 3000));
@@ -29,9 +30,8 @@ function applyPromo() {
   store.promo = c; toast(`Code ${c} appliqué : ${PROMO.label}`);
 }
 const setFormat = (i: CartItem, f: FormatId) => { i.format = f; };
-const setQty = (i: CartItem, q: Qty) => { i.qty = q; };
 function edit(i: CartItem) {
-  store.editing = i.id; store.format = i.format; store.color = i.color; store.qty = i.qty; store.design = i.design;
+  store.editing = i.id; store.format = i.format; store.color = i.color; store.qty = i.qty; store.flat = i.flat ?? null; store.design = i.design;
   router.push('/personnaliser');
 }
 function removeItem(i: CartItem) {
@@ -69,7 +69,7 @@ function confirm() {
 }
 /** Fichier d'impression haute définition (3 600 × 1 560 px) du design. */
 async function downloadPrint(i: CartItem, n: number) {
-  const c = await renderDesign(i.design, i.color, 3);
+  const c = await renderDesign(i.design, i.color, 3, null, i.flat);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png');
   a.download = `cartocup-${order.value?.number ?? 'design'}-${n + 1}-impression.png`;
@@ -107,10 +107,9 @@ const go = (s: number) => { step.value = s; window.scrollTo({ top: 0, behavior: 
               <div class="item-links"><button class="link" @click="edit(i)">Modifier mon design</button><button class="link danger" @click="removeItem(i)">Retirer du panier</button></div>
             </div>
             <div class="item-q">
-              <div class="fld"><span :id="`q-${i.id}`">Quantité</span>
-                <div class="chips" role="radiogroup" :aria-labelledby="`q-${i.id}`"><button v-for="q in QUANTITIES" :key="q" role="radio" :aria-checked="i.qty === q" class="chip" :class="{ on: i.qty === q }" @click="setQty(i, q)">{{ qtyFmt(q) }}</button></div>
-              </div>
-              <b class="item-price">{{ euro2(PRICES[i.format][i.qty]) }} HT</b>
+              <span class="item-qty">Lot de {{ qtyFmt(i.qty) }} gobelets</span>
+              <span v-if="i.flat" class="item-flat"><span class="dot" :style="{ background: i.flat }" />Aplat de couleur +{{ FLAT_PRICE_HT }} € HT</span>
+              <b class="item-price">{{ euro2(priceOf(i)) }} HT</b>
             </div>
           </article>
           <div class="promo">
@@ -132,6 +131,10 @@ const go = (s: number) => { step.value = s; window.scrollTo({ top: 0, behavior: 
             <label class="fld full">Adresse<input v-model="ship.address" class="inp" :class="{ bad: errOf('address') }" autocomplete="street-address" @blur="touched.address = true" /><span v-if="errOf('address')" class="err">{{ errOf('address') }}</span></label>
             <label class="fld">Code postal<input v-model="ship.zip" class="inp" :class="{ bad: errOf('zip') }" inputmode="numeric" autocomplete="postal-code" maxlength="5" @blur="touched.zip = true" /><span v-if="errOf('zip')" class="err">{{ errOf('zip') }}</span></label>
             <label class="fld">Ville<input v-model="ship.city" class="inp" :class="{ bad: errOf('city') }" autocomplete="address-level2" @blur="touched.city = true" /><span v-if="errOf('city')" class="err">{{ errOf('city') }}</span></label>
+            <fieldset class="full ship-opts">
+              <legend>Mode de livraison</legend>
+              <label v-for="(o, id) in SHIPPING" :key="id" class="pay-o" :class="{ on: store.shipping === id }"><input v-model="store.shipping" type="radio" :value="(id as ShippingId)" /><span><b>{{ o.label }}</b><small>{{ o.delay }}</small></span><strong>{{ o.ht ? '+' + euro2(o.ht) + ' HT' : 'Offerte' }}</strong></label>
+            </fieldset>
             <div class="next full"><button type="button" class="btn btn-outline btn-lg" @click="go(1)">Retour au panier</button><button class="btn btn-primary btn-lg">Passer au paiement</button></div>
           </form>
         </template>
@@ -145,7 +148,7 @@ const go = (s: number) => { step.value = s; window.scrollTo({ top: 0, behavior: 
             <label class="pay-o" :class="{ on: method === 'carte' }"><input v-model="method" type="radio" value="carte" /><span><b>Carte bancaire</b><small>Paiement sécurisé à la validation du BAT</small></span></label>
             <label class="pay-o" :class="{ on: method === 'virement' }"><input v-model="method" type="radio" value="virement" /><span><b>Virement bancaire</b><small>Coordonnées bancaires envoyées avec le BAT</small></span></label>
           </fieldset>
-          <p class="muted ship-sum">Livraison à {{ ship.name }}, {{ ship.address }}, {{ ship.zip }} {{ ship.city }} · <button class="link" @click="go(2)">modifier</button></p>
+          <p class="muted ship-sum">{{ SHIPPING[store.shipping].label }} ({{ SHIPPING[store.shipping].delay.toLowerCase() }}) à {{ ship.name }}, {{ ship.address }}, {{ ship.zip }} {{ ship.city }} · <button class="link" @click="go(2)">modifier</button></p>
           <div class="next"><button class="btn btn-outline btn-lg" @click="go(2)">Retour</button><button class="btn btn-primary btn-lg" @click="confirm">Valider la commande (démo) · {{ euro2(ttc) }}</button></div>
         </template>
       </div>
@@ -155,13 +158,13 @@ const go = (s: number) => { step.value = s; window.scrollTo({ top: 0, behavior: 
           <h2>Récapitulatif</h2>
           <div v-for="i in store.cart" :key="i.id" class="recap-i">
             <img :src="i.thumb || '/img/gobelet-qr.jpg'" alt="" width="52" height="52" />
-            <span><b>Gobelet {{ FORMATS[i.format].label }} personnalisé</b><small>{{ qtyFmt(i.qty) }} gobelets · {{ COLORS[i.color].label.toLowerCase() }}</small></span>
+            <span><b>Gobelet {{ FORMATS[i.format].label }} personnalisé</b><small>{{ qtyFmt(i.qty) }} gobelets · {{ i.flat ? 'aplat de couleur' : 'carton ' + COLORS[i.color].label.toLowerCase() }}</small></span>
           </div>
           <dl>
             <div><dt>Sous-total HT</dt><dd>{{ euro2(subtotal) }} HT</dd></div>
             <div v-if="discount"><dt>Code {{ store.promo }}</dt><dd>− {{ euro2(discount) }}</dd></div>
             <div><dt>TVA (20 %)</dt><dd>{{ euro2(tva) }}</dd></div>
-            <div><dt>Livraison</dt><dd>{{ SHIPPING_HT ? euro2(SHIPPING_HT) : 'Offerte' }}</dd></div>
+            <div><dt>{{ SHIPPING[store.shipping].label }}<small>{{ SHIPPING[store.shipping].delay }}</small></dt><dd>{{ shipHT ? euro2(shipHT) + ' HT' : 'Offerte' }}</dd></div>
           </dl>
           <div class="recap-tot"><span>Total TTC</span><b>{{ euro2(ttc) }}</b></div>
           <span v-if="hasOffer" class="badge">Offre pro · huit centimes le gobelet</span>
@@ -219,7 +222,14 @@ h1{font-size:clamp(30px,4vw,44px);margin:0 0 24px}
 .pay-o{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;cursor:pointer;min-height:64px}
 .pay-o.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
 .pay-o input{accent-color:var(--blue);width:20px;height:20px}
-.pay-o span{display:flex;flex-direction:column}
+.pay-o span{display:flex;flex-direction:column;flex:1}
+.pay-o strong{font-size:15px;white-space:nowrap}
+.ship-opts{border:0;padding:0;margin:4px 0 0;display:flex;flex-direction:column;gap:10px}
+.ship-opts legend{font-weight:700;margin-bottom:8px;padding:0}
+.item-qty{font-weight:650}
+.item-flat{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.dot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.15)}
+dt small{display:block;font-size:12.5px}
 .pay-o small{color:var(--muted);font-size:13.5px}
 .ship-sum{font-size:14px;margin:16px 0 0}
 .recap-col{display:flex;flex-direction:column;gap:16px;position:sticky;top:96px}

@@ -34,7 +34,7 @@ const social = Object.entries(CONTACT.social).filter(([, u]) => u);
           <RouterLink to="/panier" class="btn btn-nav" :aria-label="`Panier (${store.cart.length} article${store.cart.length > 1 ? 's' : ''})`">
             <span class="hide-sm">{{ compact ? 'Mon panier' : 'Panier' }}</span><Icon name="cart" :size="18" /><span v-if="store.cart.length" class="count">{{ store.cart.length }}</span>
           </RouterLink>
-          <RouterLink v-if="!compact" to="/personnaliser" class="btn btn-nav hide-sm">Personnaliser mon gobelet</RouterLink>
+          <RouterLink v-if="!compact" to="/personnaliser" class="btn btn-bright btn-cta hide-sm">Personnaliser<Icon name="right" :size="18" /></RouterLink>
           <button class="btn btn-nav menu-btn" :aria-expanded="open" aria-label="Menu" @click="open = !open"><Icon :name="open ? 'x' : 'menu'" /></button>
         </div>
       </template>

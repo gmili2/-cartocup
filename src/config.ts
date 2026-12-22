@@ -16,18 +16,26 @@ export const COLORS: Record<ColorId, { label: string; hex: string; inner: string
   noir: { label: 'Noir', hex: '#1C1C1E', inner: '#2A2A2D', ink: '#F5F5F0' },
 };
 
-export const QUANTITIES = [1000, 3000, 5000, 10000] as const;
+/** Une seule quantité vendue : le lot de 3 000 gobelets. */
+export const QUANTITIES = [3000] as const;
 export type Qty = (typeof QUANTITIES)[number];
 
-/** Prix HT en euros par format et par quantité (provisoires, pour la démonstration). */
+/** Prix HT en euros du lot de 3 000, par format (provisoires, pour la démonstration). */
 export const PRICES: Record<FormatId, Record<Qty, number>> = {
-  '18': { 1000: 119, 3000: 249, 5000: 379, 10000: 690 },
-  '10': { 1000: 99, 3000: 209, 5000: 319, 10000: 590 },
+  '18': { 3000: 249 },
+  '10': { 3000: 209 },
 };
 
+/** Option « aplat de couleur » : tout le tour du gobelet imprimé dans une couleur de fond. */
+export const FLAT_PRICE_HT = 50;
+export const FLAT_COLORS = ['#1046D8', '#0A1F4D', '#0E7A5F', '#B42318', '#E8590C', '#F2C230', '#E64980', '#6741D9', '#1C1C1E', '#8FB0FF'];
+
 export const TVA = 0.2;
-/** Livraison : 0 = offerte. */
-export const SHIPPING_HT = 0;
+export type ShippingId = 'standard' | 'express';
+export const SHIPPING: Record<ShippingId, { label: string; delay: string; ht: number }> = {
+  standard: { label: 'Livraison standard', delay: 'Livrée en 10 jours', ht: 0 },
+  express: { label: 'Livraison express', delay: 'Livrée sous 48 h', ht: 30 },
+};
 /** Code promo de démonstration. */
 export const PROMO = { code: 'PRO2027', rate: 0.1, label: '−10 % offre de bienvenue' };
 
@@ -51,8 +59,8 @@ export const SPECS: [string, string, string][] = [
 ];
 
 export const TRUST = [
-  ['Délai de livraison', '[X jours ouvrés après validation]'],
-  ['Commande minimum', '1 000 gobelets par format'],
+  ['Livraison', 'Standard offerte en 10 jours, ou express en 48 h (+30 € HT)'],
+  ['Quantité', 'Lot de 3 000 gobelets'],
   ['Validation de votre visuel', 'BAT envoyé par e-mail avant impression'],
   ['Paiement sécurisé', 'Carte bancaire ou virement'],
 ];
@@ -64,10 +72,28 @@ export const FAQ: [string, string][] = [
   ['Que comprend l’offre à 249 € HT ?', '3 000 gobelets 18 cl personnalisés à votre logo, soit huit centimes le gobelet. Impression sur tout le tour du gobelet, BAT avant fabrication et livraison en France.'],
   ['Puis-je voir mon gobelet avant de commander ?', 'Oui. Le configurateur affiche votre gobelet en 3D : faites-le tourner pour vérifier chaque face. Un BAT vous est ensuite envoyé par e-mail avant impression.'],
   ['Quel fichier pour mon logo ?', 'PNG, JPG ou SVG. Le SVG ou un PNG sur fond transparent donnent le meilleur rendu ; une image d’au moins 1 000 pixels de large suffit pour une impression nette.'],
-  ['Quels sont les délais ?', 'Comptez [X jours ouvrés] après validation de votre BAT, livraison comprise.'],
+  ['Quels sont les délais ?', 'Livraison standard offerte en 10 jours après validation de votre BAT, ou livraison express sous 48 h pour 30 € HT de plus.'],
+  ['Qu’est-ce que l’aplat de couleur ?', 'Une couleur de fond imprimée sur tout le tour du gobelet, au lieu du blanc, du kraft ou du noir du carton. L’option coûte 50 € HT par lot de 3 000.'],
 ];
 
 export const euro = (n: number) => n.toLocaleString('fr-FR', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }) + ' €';
 export const euro2 = (n: number) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 export const qtyFmt = (n: number) => n.toLocaleString('fr-FR').replace(/ | /g, ' ');
-export const unitPrice = (f: FormatId, q: Qty) => PRICES[f][q] / q;
+export const unitPrice = (f: FormatId, q: Qty, flat?: string | null) => (PRICES[f][q] + (flat ? FLAT_PRICE_HT : 0)) / q;
+
+/** Fond de la zone d'impression : l'aplat choisi, sinon la couleur du carton. */
+export const bgOf = (c: ColorId, flat?: string | null) => flat || COLORS[c].hex;
+/** Couleur d'écriture par défaut, lisible sur ce fond. */
+export function inkFor(c: ColorId, flat?: string | null) {
+  if (!flat) return COLORS[c].ink;
+  const n = parseInt(flat.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#0A1F4D' : '#FFFFFF';
+}
+
+/** Modèles prêts à l'emploi par métier (page d'accueil → configurateur). */
+export type TemplateId = 'coiffeur' | 'avocat' | 'immo';
+export const TEMPLATES: Record<TemplateId, { label: string; name: string; tagline: string; alt: string }> = {
+  coiffeur: { label: 'Coiffeur', name: 'SALON LUMIÈRE', tagline: 'Coiffure & beauté', alt: 'Gobelet personnalisé pour un salon de coiffure' },
+  avocat: { label: 'Avocat', name: 'CABINET MARTIN', tagline: 'Avocats associés', alt: 'Gobelet personnalisé pour un cabinet d’avocats' },
+  immo: { label: 'Agence immobilière', name: 'IMMO HORIZON', tagline: 'Votre agence immobilière', alt: 'Gobelet personnalisé pour une agence immobilière' },
+};

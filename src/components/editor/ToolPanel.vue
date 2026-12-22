@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { COLORS, type ColorId, FORMATS, type FormatId } from '../../config';
+import { COLORS, type ColorId, FLAT_COLORS, FLAT_PRICE_HT, FORMATS, type FormatId } from '../../config';
 import type { Editor } from '../../design/editor';
 import { STICKERS } from '../../design/stickers';
 import { store } from '../../store';
@@ -29,6 +29,11 @@ async function onFile(e: Event) {
 }
 const setColor = (c: ColorId) => { store.color = c; props.editor.setCupColor(c); };
 const setFormat = (f: FormatId) => { store.format = f; };
+const setFlat = (c: string | null) => { store.flat = c; if (c) toast(`Aplat de couleur ajouté : +${FLAT_PRICE_HT} € HT`); };
+const flatPick = ref('#1046D8');
+async function resetModel() {
+  await props.editor.resetDefault(); toast('Modèle par défaut rétabli · « Annuler » pour revenir en arrière');
+}
 const SWATCH_QR = ['#0A2A22', '#0A1F4D', '#0034AA', '#1C1C1E', '#B42318', '#FFFFFF'];
 </script>
 
@@ -79,10 +84,21 @@ const SWATCH_QR = ['#0A2A22', '#0A1F4D', '#0034AA', '#1C1C1E', '#B42318', '#FFFF
         <div class="chips" role="radiogroup" aria-labelledby="g-f"><button v-for="(f, id) in FORMATS" :key="id" role="radio" :aria-checked="store.format === id" class="chip" :class="{ on: store.format === id }" @click="setFormat(id)">{{ f.label }}</button></div>
         <span class="tp-note">{{ FORMATS[store.format].usage }}</span>
       </div>
-      <div class="fld"><span id="g-c">Couleur du gobelet</span>
+      <div class="fld"><span id="g-c">Carton du gobelet</span>
         <div class="colors" role="radiogroup" aria-labelledby="g-c">
           <button v-for="(c, id) in COLORS" :key="id" role="radio" :aria-checked="store.color === id" class="col-b" :class="{ on: store.color === id }" @click="setColor(id)"><span :style="{ background: c.hex }" />{{ c.label }}</button>
         </div>
+      </div>
+      <div class="fld flat"><span id="g-a">Aplat de couleur <em>+{{ FLAT_PRICE_HT }} € HT</em></span>
+        <span class="tp-note">Une couleur de fond imprimée sur tout le tour du gobelet.</span>
+        <div class="sw" role="radiogroup" aria-labelledby="g-a">
+          <button role="radio" :aria-checked="!store.flat" class="sw-b none" :class="{ on: !store.flat }" aria-label="Sans aplat" title="Sans aplat" @click="setFlat(null)" />
+          <button v-for="c in FLAT_COLORS" :key="c" role="radio" :aria-checked="store.flat === c" class="sw-b" :class="{ on: store.flat === c }" :style="{ background: c }" :aria-label="`Aplat ${c}`" :title="c" @click="setFlat(c)" />
+          <label class="sw-b pick" title="Autre couleur"><input v-model="flatPick" type="color" aria-label="Choisir une autre couleur d’aplat" @change="setFlat(flatPick)" /></label>
+        </div>
+      </div>
+      <div class="fld"><span>Modèle</span>
+        <button class="btn btn-outline" @click="resetModel"><Icon name="undo" :size="17" />Modèle par défaut</button>
       </div>
     </template>
   </div>
@@ -96,12 +112,16 @@ const SWATCH_QR = ['#0A2A22', '#0A1F4D', '#0034AA', '#1C1C1E', '#B42318', '#FFFF
 .tp-grid{display:flex;flex-direction:column;gap:10px}
 .sc{justify-content:space-between}
 .tp-note{font-size:13px;color:var(--muted);margin:0}
-.drop{border:1.5px dashed #9AAAD0;border-radius:var(--r);padding:26px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;cursor:pointer;background:var(--soft-2);color:var(--navy)}
+.drop{border:1.5px dashed #9AAAD0;border-radius:var(--r);padding:26px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;cursor:pointer;background:var(--soft-2);color:var(--ink)}
 .drop:hover{border-color:var(--blue);background:#E6EDFC}
 .drop span{font-size:13px;color:var(--muted)}
 .sw{display:flex;gap:8px;flex-wrap:wrap}
 .sw-b{width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
 .sw-b.on{box-shadow:0 0 0 2px var(--blue)}
+.sw-b.none{background:linear-gradient(135deg,#fff 46%,#B42318 46% 54%,#fff 54%)}
+.sw-b.pick{position:relative;overflow:hidden;background:conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);cursor:pointer}
+.sw-b.pick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.flat em{font-style:normal;color:var(--blue);margin-left:4px}
 .stk{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .stk-b{aspect-ratio:1;border:1px solid var(--line);border-radius:var(--r);background:#fff;padding:14px;display:flex}
 .stk-b:hover{border-color:var(--blue)}

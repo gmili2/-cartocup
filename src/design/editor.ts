@@ -2,7 +2,7 @@
    et une texture haute définition tenue à jour pour l'aperçu 3D. */
 import { ActiveSelection, Canvas, type FabricObject, type Group, IText, Point } from 'fabric';
 import { markRaw, reactive, shallowRef } from 'vue';
-import { COLORS, type ColorId } from '../config';
+import { bgOf, type ColorId, inkFor, type TemplateId } from '../config';
 import { defaultObjects, FACE_W, fontsReady, H, type Kind, makeImage, makeQR, makeSVG, makeText, SAFE, W } from './design';
 import { STICKERS } from './stickers';
 
@@ -20,6 +20,7 @@ export class Editor {
   onRender?: () => void;
   onChange?: (json: Record<string, unknown>) => void;
   private color: ColorId = 'blanc';
+  private flat: string | null = null;
   private undo: string[] = [];
   private redo: string[] = [];
   private restoring = false;
@@ -34,14 +35,14 @@ export class Editor {
     markRaw(this);
   }
 
-  async mount(el: HTMLCanvasElement, box: HTMLElement, json: Record<string, unknown> | null, color: ColorId, quick?: { logo: string | null; text: string } | null) {
+  async mount(el: HTMLCanvasElement, box: HTMLElement, json: Record<string, unknown> | null, color: ColorId, quick?: { logo: string | null; text: string } | null, flat: string | null = null, template: TemplateId | null = null) {
     await fontsReady;
     this.color = color;
+    this.flat = flat;
     this.canvas = markRaw(new Canvas(el, { width: W, height: H, preserveObjectStacking: true, selectionColor: 'rgba(0,52,170,.08)', selectionBorderColor: '#0034AA', fireRightClick: false, stopContextMenu: true }));
-    this.canvas.backgroundColor = COLORS[color].hex;
     if (json) await this.canvas.loadFromJSON(json);
-    else this.canvas.add(...(await defaultObjects(color, quick)));
-    this.canvas.backgroundColor = COLORS[color].hex;
+    else this.canvas.add(...(await defaultObjects(color, quick, template, flat)));
+    this.canvas.backgroundColor = bgOf(color, flat);
     this.bind();
     this.ro = new ResizeObserver(() => this.fit(box));
     this.ro.observe(box);
@@ -134,7 +135,7 @@ export class Editor {
     this.restoring = true;
     this.canvas.discardActiveObject();
     await this.canvas.loadFromJSON(JSON.parse(s));
-    this.canvas.backgroundColor = COLORS[this.color].hex;
+    this.canvas.backgroundColor = bgOf(this.color, this.flat);
     this.canvas.requestRenderAll();
     this.restoring = false;
     this.selected.value = null;
@@ -166,7 +167,7 @@ export class Editor {
     this.commit();
     return o;
   }
-  get ink() { return COLORS[this.color].ink; }
+  get ink() { return inkFor(this.color, this.flat); }
   addTitle() { return this.place(makeText('title', 'VOTRE TITRE', 0, 0, this.ink, { label: 'VOTRE TITRE' }), 200); }
   addText(text = 'Votre texte', label?: string) { return this.place(makeText('text', text, 0, 0, this.ink, { label: label ?? text }), 320); }
   addShortcut(k: 'tel' | 'mail' | 'web') {
@@ -188,9 +189,10 @@ export class Editor {
     const n = await makeQR(text, color, o.getScaledWidth());
     n.set({ left: o.left, top: o.top, angle: o.angle, opacity: o.opacity, visible: o.visible });
     const i = this.canvas.getObjects().indexOf(o);
+    const wasActive = this.canvas.getActiveObject() === o;
     this.canvas.remove(o);
     this.canvas.insertAt(i, n);
-    this.canvas.setActiveObject(n);
+    if (wasActive) this.canvas.setActiveObject(n);
     this.canvas.requestRenderAll();
     this.commit();
   }
@@ -260,14 +262,28 @@ export class Editor {
   scale(o: FabricObject, k: number) { this.set({ scaleX: k, scaleY: k }, o); }
 
   /** Change la couleur du gobelet : fond, et les textes « encre par défaut » suivent pour rester lisibles. */
-  setCupColor(color: ColorId) {
-    const old = COLORS[this.color].ink, ink = COLORS[color].ink;
-    this.color = color;
-    this.canvas.backgroundColor = COLORS[color].hex;
+  setCupColor(color: ColorId) { this.paint(color, this.flat); }
+  /** Aplat de couleur (option) : fond imprimé sur tout le tour, ou null pour revenir au carton. */
+  setFlat(flat: string | null) { this.paint(this.color, flat); }
+  private paint(color: ColorId, flat: string | null) {
+    const old = this.ink;
+    this.color = color; this.flat = flat;
+    const ink = this.ink;
+    this.canvas.backgroundColor = bgOf(color, flat);
     this.canvas.getObjects().forEach((o) => {
       if (o instanceof IText && String(o.fill).toUpperCase() === old.toUpperCase()) o.set({ fill: ink });
       if (o.kind === 'qr' && (o.qrColor ?? '').toUpperCase() === old.toUpperCase()) void this.updateQR(o as Group, o.qrText ?? '', ink);
     });
+    this.canvas.requestRenderAll();
+    this.commit();
+  }
+
+  /** Remet le modèle par défaut (logo, slogan, QR code et téléphone). */
+  async resetDefault(template: TemplateId | null = null) {
+    this.canvas.discardActiveObject();
+    this.canvas.remove(...this.canvas.getObjects());
+    this.canvas.add(...(await defaultObjects(this.color, null, template, this.flat)));
+    this.selected.value = null;
     this.canvas.requestRenderAll();
     this.commit();
   }

@@ -2,7 +2,7 @@
    Coordonnées logiques fixes (1200 × 520) ; l'affichage est mis à l'échelle. */
 import { FabricImage, FabricObject, Group, IText, loadSVGFromString, StaticCanvas, util } from 'fabric';
 import QRCode from 'qrcode';
-import { COLORS, type ColorId } from '../config';
+import { bgOf, type ColorId, inkFor, type TemplateId, TEMPLATES } from '../config';
 
 export const W = 1200;
 export const H = 520;
@@ -34,7 +34,7 @@ export const faceOf = (o: FabricObject) => ((o.getCenterPoint().x < FACE_W) ? 'F
 export function makeText(kind: 'title' | 'text', text: string, x: number, y: number, ink: string, opts: Partial<IText> = {}) {
   return new IText(text, {
     kind, left: x, top: y, fill: ink, fontFamily: kind === 'title' ? 'Mona Sans' : 'Inter',
-    fontSize: kind === 'title' ? 64 : 30, fontWeight: kind === 'title' ? 800 : 500, textAlign: 'center', ...opts,
+    fontSize: kind === 'title' ? 52 : 28, fontWeight: kind === 'title' ? 800 : 500, textAlign: 'center', ...opts,
   });
 }
 
@@ -77,13 +77,26 @@ const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => { c
 /** Logo de démonstration (feuille stylisée), dessiné pour CartoCup. */
 export const DEMO_MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><path d="M60 6c10 12 13 26 0 44C47 32 50 18 60 6z" fill="#2F6BFF"/><path d="M58 52C44 50 30 40 26 24c14 2 27 10 32 28z" fill="#0034AA"/><path d="M62 52c14-2 28-12 32-28-14 2-27 10-32 28z" fill="#0034AA"/></svg>`;
 
-/** Design de départ : logo et slogan devant ; QR code et téléphone derrière. */
-export async function defaultObjects(color: ColorId, quick?: { logo: string | null; text: string } | null) {
-  const ink = COLORS[color].ink;
-  const blue = color === 'noir' ? '#8FB0FF' : '#0034AA';
+/** Pictogrammes des modèles métier (dessinés pour CartoCup). */
+const TEMPLATE_MARKS: Record<TemplateId, string> = {
+  coiffeur: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#1046D8" stroke-width="6" stroke-linecap="round"><circle cx="28" cy="74" r="13"/><circle cx="72" cy="74" r="13"/><path d="M37 64 74 10M63 64 26 10"/></svg>`,
+  avocat: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#1046D8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M50 10v76M30 88h40M18 24h64"/><path d="M18 24 6 54h24zM82 24l-12 30h24z"/><path d="M6 54a12 8 0 0 0 24 0M70 54a12 8 0 0 0 24 0"/></svg>`,
+  immo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#1046D8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 48 50 14l40 34"/><path d="M22 40v46h56V40"/><path d="M42 86V62h16v24"/></svg>`,
+};
+
+/** Design de départ : logo et slogan devant ; QR code et téléphone derrière. Un modèle métier remplace le logo et le slogan. */
+export async function defaultObjects(color: ColorId, quick?: { logo: string | null; text: string } | null, template?: TemplateId | null, flat?: string | null) {
+  const ink = inkFor(color, flat);
+  const blue = flat ? ink : color === 'noir' ? '#8FB0FF' : '#1046D8';
   const objs: FabricObject[] = [];
   const cx = FACE_W / 2, bx = FACE_W + FACE_W / 2;
-  if (quick?.logo) {
+  if (template) {
+    const t = TEMPLATES[template];
+    const mark = await makeSVG(TEMPLATE_MARKS[template], 'sticker', 'Pictogramme', 104);
+    mark.set({ left: cx, top: 140 });
+    if (flat || color === 'noir') (mark as Group).getObjects().forEach((p) => p.set({ stroke: blue }));
+    objs.push(mark, makeText('title', t.name, cx, 240, ink, { label: t.name, fontSize: 42 }), makeText('text', t.tagline, cx, 300, blue, { label: 'Slogan', fontSize: 26 }));
+  } else if (quick?.logo) {
     const img = await FabricImage.fromURL(quick.logo);
     img.set({ kind: 'image', label: 'Mon logo', left: cx, top: 210 });
     img.scaleToWidth(Math.min(320, img.width));
@@ -94,7 +107,7 @@ export async function defaultObjects(color: ColorId, quick?: { logo: string | nu
     mark.set({ left: cx, top: 140, sticker: 'feuille' });
     objs.push(mark, makeText('title', 'VOTRE LOGO', cx, 238, ink, { label: 'VOTRE LOGO' }));
   }
-  objs.push(makeText('text', quick?.text || 'Votre slogan ici', cx, quick?.logo ? 375 : 310, blue, { label: 'Slogan' }));
+  if (!template) objs.push(makeText('text', quick?.text || 'Votre slogan ici', cx, quick?.logo ? 375 : 310, blue, { label: 'Slogan' }));
   const qr = await makeQR('https://www.votre-site.fr', ink, 150);
   qr.set({ left: bx, top: 210 });
   objs.push(qr, makeText('text', '06 00 00 00 00', bx, 330, ink, { fontWeight: 700, fontSize: 30, label: 'Téléphone' }));
@@ -102,13 +115,13 @@ export async function defaultObjects(color: ColorId, quick?: { logo: string | nu
 }
 
 /** Rendu d'un design (JSON) sur un canvas, sans éditeur : aperçus 3D, miniatures, fichier d'impression. */
-export async function renderDesign(json: Record<string, unknown> | null, color: ColorId, scale = 1, quick?: { logo: string | null; text: string } | null) {
+export async function renderDesign(json: Record<string, unknown> | null, color: ColorId, scale = 1, quick?: { logo: string | null; text: string } | null, flat?: string | null, template?: TemplateId | null) {
   await fontsReady;
   const el = document.createElement('canvas');
   const sc = new StaticCanvas(el, { width: W * scale, height: H * scale, enableRetinaScaling: false, renderOnAddRemove: false });
   if (json) await sc.loadFromJSON(json);
-  else sc.add(...(await defaultObjects(color, quick)));
-  sc.backgroundColor = COLORS[color].hex;
+  else sc.add(...(await defaultObjects(color, quick, template, flat)));
+  sc.backgroundColor = bgOf(color, flat);
   sc.setZoom(scale);
   sc.renderAll();
   const out = sc.toCanvasElement(1);

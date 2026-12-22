@@ -2,7 +2,7 @@
 /* Gobelet 3D. Deux usages : `source` = texture vivante de l'éditeur (rafraîchie via `version`),
    ou `design` = design enregistré (JSON Fabric ; null = design par défaut), rendu une fois. */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { ColorId, FormatId } from '../config';
+import type { ColorId, FormatId, TemplateId } from '../config';
 import { renderDesign } from '../design/design';
 import { CupViewer } from '../three/CupViewer';
 import Icon from './Icon.vue';
@@ -10,8 +10,9 @@ import Icon from './Icon.vue';
 const props = withDefaults(defineProps<{
   format: FormatId; color: ColorId; source?: HTMLCanvasElement | null; version?: number;
   design?: Record<string, unknown> | null; quick?: { logo: string | null; text: string } | null;
+  flat?: string | null; template?: TemplateId | null;
   auto?: boolean; controls?: boolean; label?: string;
-}>(), { source: null, version: 0, design: null, quick: null, auto: false, controls: false, label: 'Aperçu 3D du gobelet' });
+}>(), { source: null, version: 0, design: null, quick: null, flat: null, template: null, auto: false, controls: false, label: 'Aperçu 3D du gobelet' });
 
 const host = ref<HTMLDivElement>();
 const err = ref(false);
@@ -20,19 +21,19 @@ let v: CupViewer | null = null;
 async function paint() {
   if (!v) return;
   if (props.source) v.setSource(props.source);
-  else v.setSource(await renderDesign(props.design, props.color, 1.6, props.quick));
+  else v.setSource(await renderDesign(props.design, props.color, 1.6, props.quick, props.flat, props.template));
 }
 onMounted(async () => {
   try {
     v = new CupViewer(host.value!, { auto: props.auto });
-    v.setFormat(props.format); v.setColor(props.color);
+    v.setFormat(props.format); v.setColor(props.color, props.flat);
     await paint();
   } catch { err.value = true; }
 });
 onBeforeUnmount(() => v?.dispose());
 watch(() => props.version, () => v?.refresh());
 watch(() => props.source, () => paint());
-watch(() => [props.design, props.quick, props.color], () => { v?.setColor(props.color); if (!props.source) void paint(); }, { deep: true });
+watch(() => [props.design, props.quick, props.color, props.flat, props.template], () => { v?.setColor(props.color, props.flat); if (!props.source) void paint(); }, { deep: true });
 watch(() => props.format, (f) => { v?.setFormat(f); void paint(); });
 
 const onKey = (e: KeyboardEvent) => {
